@@ -141,6 +141,26 @@ public class DeviceOwner
         dpm.lockNow();
     }
 
+    /**
+     * No lock screen after lockNow(): the player is visible again as soon as the screen goes on. Without effect
+     * (false) while a secure lock (PIN, password, pattern) is set; only for the device owner.
+     */
+    public static boolean disableKeyguard(DevicePolicyManager dpm, ComponentName da)
+    {
+        try
+        {
+            boolean disabled = dpm.setKeyguardDisabled(da, true);
+            if (!disabled)
+                Log.w(TAG, "keyguard not disabled: a secure lock is set");
+            return disabled;
+        }
+        catch (SecurityException e)
+        {
+            Log.w(TAG, "keyguard not disabled: not device owner");
+            return false;
+        }
+    }
+
     public static void setScreenBrightness(DevicePolicyManager dpm, ComponentName da, int value)
     {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P)

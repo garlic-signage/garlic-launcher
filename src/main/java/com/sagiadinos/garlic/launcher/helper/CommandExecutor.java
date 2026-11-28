@@ -23,6 +23,9 @@ import com.sagiadinos.garlic.launcher.receiver.AdminReceiver;
  */
 public class CommandExecutor
 {
+    // a new CommandExecutor per command: screen_on must release the lock of screen_off
+    private static PowerManager.WakeLock StandbyWakeLock = null;
+
     private final Context MyContext;
     private final MainConfiguration MyMainConfiguration;
 
@@ -55,31 +58,52 @@ public class CommandExecutor
         }
     }
 
+    /**
+     * Android has no documented way to switch off only the panel: lockNow() lets the device sleep. The partial wake
+     * lock keeps the CPU awake, so the player runs on and reaches the CMS; the disabled keyguard lets the player
+     * appear directly at screen_on.
+     */
     private void setScreenOff()
     {
-        PowerManager MyPowerManager      = (PowerManager) MyContext.getSystemService(Context.POWER_SERVICE);
-        PowerManager.WakeLock myWakeLock = MyPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Launcher:WakeLockTag");
-        myWakeLock.acquire(2*24*60*60*1000L); // 2 days
+        if (StandbyWakeLock == null || !StandbyWakeLock.isHeld())
+        {
+            PowerManager MyPowerManager = (PowerManager) MyContext.getSystemService(Context.POWER_SERVICE);
+            StandbyWakeLock = MyPowerManager.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Launcher:WakeLockTag");
+            StandbyWakeLock.setReferenceCounted(false);
+        }
+        StandbyWakeLock.acquire(2*24*60*60*1000L); // 2 days at most, released by screen_on
 
-        DeviceOwner.lockNow((DevicePolicyManager) MyContext.getSystemService(Context.DEVICE_POLICY_SERVICE));
+        DevicePolicyManager dpm = (DevicePolicyManager) MyContext.getSystemService(Context.DEVICE_POLICY_SERVICE);
+        DeviceOwner.disableKeyguard(dpm, new ComponentName(MyContext, AdminReceiver.class));
+        DeviceOwner.lockNow(dpm);
     }
 
     private void setScreenOn()
     {
+        if (StandbyWakeLock != null && StandbyWakeLock.isHeld())
+            StandbyWakeLock.release();
+        StandbyWakeLock = null;
+
+        // switches the screen on; deprecated since API 17, but the only documented way outside of an activity
+        PowerManager MyPowerManager = (PowerManager) MyContext.getSystemService(Context.POWER_SERVICE);
+        @SuppressWarnings("deprecation")
+        PowerManager.WakeLock wakeup = MyPowerManager.newWakeLock(
+                PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP, "Launcher:WakeUpTag");
+        wakeup.acquire(5000); // released by the timeout, then FLAG_KEEP_SCREEN_ON of the player keeps it on
+
+        // ToDo: Refactor this to an own AlarmHandler Class
+        AlarmManager alarmManager = (AlarmManager) MyContext.getSystemService(Context.ALARM_SERVICE);
+        Intent intent = new Intent("com.sagiadinos.garlic.launcher.receiver.InForegroundReceiver");
+        intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
+        PendingIntent alarmIntent = PendingIntent.getBroadcast(MyContext, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
+        long triggerTime = System.currentTimeMillis() + 10000; // set alarm for 10 second
+        alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, alarmIntent);
+
+        // in addition on rooted devices; last, because su blocks until it is done
         if (MyMainConfiguration.isDeviceRooted())
         {
             ShellExecute MyShellExecute =  new ShellExecute(Runtime.getRuntime());
             MyShellExecute.executeAsRoot("input keyevent KEYCODE_WAKEUP");
-        }
-        else
-        {
-            // ToDo: Refactor this to an own AlarmHandler Class
-            AlarmManager alarmManager = (AlarmManager) MyContext.getSystemService(Context.ALARM_SERVICE);
-            Intent intent = new Intent("com.sagiadinos.garlic.launcher.receiver.InForegroundReceiver");
-            intent.addFlags(Intent.FLAG_INCLUDE_STOPPED_PACKAGES);
-            PendingIntent alarmIntent = PendingIntent.getBroadcast(MyContext, 0, intent, PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-            long triggerTime = System.currentTimeMillis() + 10000; // set alarm for 10 second
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerTime, alarmIntent);
         }
      }
 

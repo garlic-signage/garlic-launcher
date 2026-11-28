@@ -19,6 +19,7 @@ import com.sagiadinos.garlic.launcher.testutil.FakeSharedPreferences;
 
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.mockito.MockedConstruction;
 import org.mockito.MockedStatic;
 
@@ -31,6 +32,7 @@ import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockConstruction;
 import static org.mockito.Mockito.mockStatic;
@@ -172,37 +174,94 @@ class CommandReceiverTest
 
         when(ContextMocked.getSystemService(Context.POWER_SERVICE)).thenReturn(PowerManagerMocked);
         when(ContextMocked.getSystemService(Context.DEVICE_POLICY_SERVICE)).thenReturn(DpmMocked);
+        when(DpmMocked.setKeyguardDisabled(any(), eq(true))).thenReturn(true);
         when(PowerManagerMocked.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Launcher:WakeLockTag")).thenReturn(WakeLockMocked);
 
-        new CommandReceiver().onReceive(ContextMocked, IntentMocked);
+        try (MockedConstruction<ComponentName> ignored = mockConstruction(ComponentName.class))
+        {
+            new CommandReceiver().onReceive(ContextMocked, IntentMocked);
+        }
 
+        verify(WakeLockMocked, times(1)).setReferenceCounted(false);
         verify(WakeLockMocked, times(1)).acquire(2 * 24 * 60 * 60 * 1000L);
+        verify(DpmMocked, times(1)).setKeyguardDisabled(any(), eq(true));
         verify(DpmMocked, times(1)).lockNow();
     }
 
+    /**
+     * screen_on releases the partial wake lock of screen_off, a second screen_off takes the same lock again.
+     */
     @Test
-    void screenOnRootedSendsWakeupKeyEvent()
+    void screenOnReleasesWakeLockOfScreenOff()
+    {
+        PowerManager PowerManagerMocked      = mock(PowerManager.class);
+        PowerManager.WakeLock WakeLockMocked = mock(PowerManager.WakeLock.class);
+        when(ContextMocked.getSystemService(Context.POWER_SERVICE)).thenReturn(PowerManagerMocked);
+        DevicePolicyManager DpmMocked        = mock(DevicePolicyManager.class);
+        when(ContextMocked.getSystemService(Context.DEVICE_POLICY_SERVICE)).thenReturn(DpmMocked);
+        when(DpmMocked.setKeyguardDisabled(any(), eq(true))).thenReturn(true);
+        when(PowerManagerMocked.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Launcher:WakeLockTag")).thenReturn(WakeLockMocked);
+        when(PowerManagerMocked.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "Launcher:WakeUpTag")).thenReturn(mock(PowerManager.WakeLock.class));
+        when(ContextMocked.getSystemService(Context.ALARM_SERVICE)).thenReturn(mock(AlarmManager.class));
+
+        try (MockedConstruction<ComponentName> ignored = mockConstruction(ComponentName.class);
+             MockedConstruction<Intent> ignoredIntents = mockConstruction(Intent.class);
+             MockedStatic<PendingIntent> ignoredPending = mockStatic(PendingIntent.class))
+        {
+            new CommandReceiver().onReceive(ContextMocked, createIntent(ACTION, "screen_off"));
+            when(WakeLockMocked.isHeld()).thenReturn(true);
+            new CommandReceiver().onReceive(ContextMocked, createIntent(ACTION, "screen_off"));
+            new CommandReceiver().onReceive(ContextMocked, createIntent(ACTION, "screen_on"));
+        }
+
+        verify(PowerManagerMocked, times(1)).newWakeLock(PowerManager.PARTIAL_WAKE_LOCK, "Launcher:WakeLockTag");
+        verify(WakeLockMocked, times(2)).acquire(2 * 24 * 60 * 60 * 1000L);
+        verify(WakeLockMocked, times(1)).release();
+    }
+
+    /**
+     * Rooted: the same wake lock and alarm as without root, the key event comes last, because su blocks.
+     */
+    @Test
+    void screenOnRootedWakesScreenSchedulesAlarmAndSendsWakeupKeyEventLast()
     {
         Prefs.edit().putBoolean("is_device_rooted", true).commit();
-        Intent IntentMocked = createIntent(ACTION, "screen_on");
+        Intent IntentMocked                = createIntent(ACTION, "screen_on");
+        AlarmManager AlarmMocked           = mock(AlarmManager.class);
+        PowerManager PowerManagerMocked    = mock(PowerManager.class);
+        PowerManager.WakeLock WakeUpMocked = mock(PowerManager.WakeLock.class);
+        when(ContextMocked.getSystemService(Context.ALARM_SERVICE)).thenReturn(AlarmMocked);
+        when(ContextMocked.getSystemService(Context.POWER_SERVICE)).thenReturn(PowerManagerMocked);
+        when(PowerManagerMocked.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "Launcher:WakeUpTag")).thenReturn(WakeUpMocked);
 
-        try (MockedConstruction<ShellExecute> shell = mockConstruction(ShellExecute.class))
+        try (MockedConstruction<Intent> ignoredIntents = mockConstruction(Intent.class);
+             MockedStatic<PendingIntent> ignoredPending = mockStatic(PendingIntent.class);
+             MockedConstruction<ShellExecute> shell = mockConstruction(ShellExecute.class))
         {
             new CommandReceiver().onReceive(ContextMocked, IntentMocked);
 
             assertEquals(1, shell.constructed().size());
-            verify(shell.constructed().get(0), times(1)).executeAsRoot("input keyevent KEYCODE_WAKEUP");
-            verify(ContextMocked, never()).getSystemService(Context.ALARM_SERVICE);
+            InOrder order = inOrder(WakeUpMocked, AlarmMocked, shell.constructed().get(0));
+            order.verify(WakeUpMocked).acquire(5000);
+            order.verify(AlarmMocked).setExactAndAllowWhileIdle(eq(AlarmManager.RTC_WAKEUP), anyLong(), any());
+            order.verify(shell.constructed().get(0)).executeAsRoot("input keyevent KEYCODE_WAKEUP");
         }
     }
 
     @Test
-    void screenOnNotRootedSchedulesInForegroundAlarm()
+    void screenOnNotRootedWakesScreenAndSchedulesInForegroundAlarm()
     {
         Intent IntentMocked         = createIntent(ACTION, "screen_on");
         AlarmManager AlarmMocked    = mock(AlarmManager.class);
         PendingIntent PendingMocked = mock(PendingIntent.class);
+        PowerManager PowerManagerMocked    = mock(PowerManager.class);
+        PowerManager.WakeLock WakeUpMocked = mock(PowerManager.WakeLock.class);
         when(ContextMocked.getSystemService(Context.ALARM_SERVICE)).thenReturn(AlarmMocked);
+        when(ContextMocked.getSystemService(Context.POWER_SERVICE)).thenReturn(PowerManagerMocked);
+        when(PowerManagerMocked.newWakeLock(PowerManager.SCREEN_BRIGHT_WAKE_LOCK | PowerManager.ACQUIRE_CAUSES_WAKEUP,
+                "Launcher:WakeUpTag")).thenReturn(WakeUpMocked);
 
         List<String> actions = new ArrayList<>();
         try (MockedConstruction<Intent> intents = mockConstruction(Intent.class,
@@ -224,6 +283,7 @@ class CommandReceiverTest
                     org.mockito.ArgumentMatchers.longThat(t -> t >= before + 10000 && t <= System.currentTimeMillis() + 10000),
                     eq(PendingMocked));
             assertEquals(0, shell.constructed().size());
+            verify(WakeUpMocked, times(1)).acquire(5000);
         }
     }
 

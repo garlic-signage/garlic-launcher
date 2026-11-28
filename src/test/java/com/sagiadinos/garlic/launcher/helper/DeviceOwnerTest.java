@@ -132,6 +132,39 @@ class DeviceOwnerTest
     }
 
     @Test
+    void disableKeyguard()
+    {
+        createClass();
+        when(DevicePolicyManagerMocked.setKeyguardDisabled(DeviceAdminMocked, true)).thenReturn(true);
+        assertTrue(DeviceOwner.disableKeyguard(DevicePolicyManagerMocked, DeviceAdminMocked));
+        verify(DevicePolicyManagerMocked, times(1)).setKeyguardDisabled(DeviceAdminMocked, true);
+    }
+
+    @Test
+    void disableKeyguardWithSecureLock()
+    {
+        createClass();
+        when(DevicePolicyManagerMocked.setKeyguardDisabled(DeviceAdminMocked, true)).thenReturn(false);
+        try (MockedStatic<Log> log = mockStatic(Log.class))
+        {
+            assertFalse(DeviceOwner.disableKeyguard(DevicePolicyManagerMocked, DeviceAdminMocked));
+            log.verify(() -> Log.w(anyString(), anyString()), times(1));
+        }
+    }
+
+    @Test
+    void disableKeyguardWithoutDeviceOwner()
+    {
+        createClass();
+        when(DevicePolicyManagerMocked.setKeyguardDisabled(DeviceAdminMocked, true)).thenThrow(new SecurityException());
+        try (MockedStatic<Log> log = mockStatic(Log.class))
+        {
+            assertFalse(DeviceOwner.disableKeyguard(DevicePolicyManagerMocked, DeviceAdminMocked));
+            log.verify(() -> Log.w(anyString(), anyString()), times(1));
+        }
+    }
+
+    @Test
     void rebootWithNull()
     {
         // class is static, so we need the DevicePolicyManagerMocked  and DeviceAdminMocked
