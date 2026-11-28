@@ -247,7 +247,8 @@ class SettingsProviderTest
                 AUTHORITY + "/smil_content_url", 1,
                 AUTHORITY + "/service_password", 2,
                 AUTHORITY + "/uuid", 3,
-                AUTHORITY + "/launcher_version", 4
+                AUTHORITY + "/launcher_version", 4,
+                AUTHORITY + "/player_name", 5
         ), registeredUris);
     }
 

@@ -78,7 +78,7 @@ certificate of the launcher (`PackageManager.checkSignatures` on the calling
 UID). Every other caller gets a `SecurityException` before the request is
 evaluated. A content provider runs via Binder, so the caller is known.
 
-- `query()`: content URL, UUID, launcher version, check of the service password.
+- `query()`: content URL, player name, UUID, launcher version, check of the service password.
 - `call("apply_config", <content of configuration.xml>)`: sets player name,
   content URL, volume and brightness. Wi-Fi and Ethernet are ignored on purpose,
   see 4.2.

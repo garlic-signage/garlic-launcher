@@ -56,6 +56,14 @@ public class SettingsProviderContractTest
     }
 
     @Test
+    public void playerName()
+    {
+        MyMainConfiguration.storePlayerName("Lobby 1");
+
+        assertEquals("Lobby 1", queryValue("player_name", null));
+    }
+
+    @Test
     public void uuid()
     {
         MyMainConfiguration.firstStart(new RootChecker());
@@ -119,6 +127,7 @@ public class SettingsProviderContractTest
 
         assertEquals("accepted", result.getString("result"));
         assertEquals("Lobby 1", MyMainConfiguration.getPlayerName());
+        assertEquals("Lobby 1", queryValue("player_name", null));
         assertEquals("https://cms.test/smil-index", MyMainConfiguration.getSmilIndex());
         assertEquals("https://cms.test/smil-index", queryValue("smil_content_url", null));
         assertEquals(20, MyMainConfiguration.getVolume());

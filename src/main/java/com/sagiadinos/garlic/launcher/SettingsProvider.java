@@ -60,6 +60,7 @@ public class SettingsProvider extends ContentProvider
     private static final int SERVICE_PASSWORD = 2;
     private static final int LAUNCHER_UUID    = 3;
     private static final int LAUNCHER_VERSION = 4;
+    private static final int PLAYER_NAME      = 5;
 
     public static final String METHOD_APPLY_CONFIG = "apply_config";
     public static final String METHOD_COMMAND      = "command";
@@ -118,6 +119,9 @@ public class SettingsProvider extends ContentProvider
                 break;
             case LAUNCHER_UUID:
                 rowBuilder.add(MyMainConfiguration.getUUID());
+                break;
+            case PLAYER_NAME:
+                rowBuilder.add(MyMainConfiguration.getPlayerName());
                 break;
             default:
                 throw new IllegalArgumentException("Unsupported uri " + uri);
@@ -183,6 +187,7 @@ public class SettingsProvider extends ContentProvider
         uriMatcher.addURI(PROVIDER_NAME, "service_password", SERVICE_PASSWORD);
         uriMatcher.addURI(PROVIDER_NAME, "uuid", LAUNCHER_UUID);
         uriMatcher.addURI(PROVIDER_NAME, "launcher_version", LAUNCHER_VERSION);
+        uriMatcher.addURI(PROVIDER_NAME, "player_name", PLAYER_NAME);
         return uriMatcher;
     }
 
