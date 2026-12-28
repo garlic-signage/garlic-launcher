@@ -1,7 +1,7 @@
 # The Update Mess
 
 Why updates of garlic-player through garlic-launcher fail on newer Android
-versions, what works today, and what we plan to do.
+versions, what works, and how we solve it.
 
 As of 2026-12-28.
 
@@ -45,17 +45,35 @@ directory and the settings, as for every Android app.
 | 11 and newer | **no** | yes, but only if the launcher reads the file as root |
 
 Launchers before 2026-11-23 pass the file directly to `pm install` as root.
-Newer ones first read it without root, for the signature check and a private
-copy. So on Android 11 and newer they fail even on rooted devices.
+Those built from 2026-11-23 to 2026-12-28 first read it without root, for the
+signature check and a private copy. So on Android 11 and newer they fail even on
+rooted devices. Newer ones make this copy as root if they cannot read the file
+themselves, but only from the data directory of the player.
 
 ---
 
-## 4. Plan
+## 4. Solution
+
+### How the launcher gets the file
+
+The launcher does not search for the update. It takes exactly the path the
+player sends in `apk_path`:
+
+| Player | Path it sends |
+| --- | --- |
+| 1.0 | `garlic-player.apk` in its data directory |
+| 2.0 | the copy in `/sdcard/Download/` |
+
+It reads this one file in two steps:
+
+1. Normally, with its own rights. This is always enough for player 2.0.
+2. Only if that fails and the device is rooted: as root. This is needed only for
+   player 1.0 on Android 11 and newer.
 
 ### Updates from player 2.0 on
 
-The player puts only the update APK into `/sdcard/Download/`, passes this path
-to the launcher and deletes the file after the update. Cache and logs stay in
+The player copies only the update APK to `/sdcard/Download/`, passes this path
+to the launcher and deletes the copy at its next start. Cache and logs stay in
 the data directory.
 
 - Works without root and without special permissions.
@@ -77,11 +95,9 @@ This update is still handed over by player 1.0, so a change in 2.0 cannot help.
 
 ## 5. Open
 
-- [ ] Player 2.0: put the update APK into `/sdcard/Download/`. Do not roll out
-      2.0 before that, it could not update itself on Android 11 and newer
-      without root.
-- [ ] Launcher: read the APK as root on rooted devices. Until then roll out
-      player 2.0 before the new launcher.
+- [x] Player 2.0: copy the update APK to `/sdcard/Download/`.
+- [x] Launcher: read the APK as root on rooted devices.
+- [ ] Test complete updates on devices, see below.
 
 ---
 

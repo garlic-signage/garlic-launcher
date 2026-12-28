@@ -105,7 +105,10 @@ sender: only APKs signed with the garlic key are installed (an update of the
 launcher or the player, see section 3), Android refuses downgrades, and the
 sent APK is deleted afterwards only if its canonical path is inside the player
 cache or the external cache of the launcher. So any app can at most trigger
-the installation of a garlic APK that is newer than the installed one.
+the installation of a garlic APK that is newer than the installed one. On rooted
+devices the launcher copies the APK as root if it cannot read it itself, but
+only from the data directory of the player and only paths without shell
+characters.
 
 This is acceptable only because the device is a dedicated kiosk: no user can
 install apps, and the only apps are the launcher, the player and tools the

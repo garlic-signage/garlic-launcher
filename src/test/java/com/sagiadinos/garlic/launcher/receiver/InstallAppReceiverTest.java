@@ -59,6 +59,7 @@ class InstallAppReceiverTest
     private static final String LAUNCHER_PACKAGE = "com.sagiadinos.garlic.launcher";
     private static final String APK_CONTENT      = "signed apk";
     private static final String PLAYER_CACHE     = "garlic-player/cache";
+    private static final String PLAYER_DATA_CACHE = "Android/data/com.sagiadinos.garlic.player/files/garlic-player/cache";
 
     @TempDir
     File tmp;
@@ -430,6 +431,98 @@ class InstallAppReceiverTest
 
             assertEquals(List.of(APK_CONTENT), verifiedContent);
         }
+    }
+
+    /**
+     * Player 1.0 puts its update into its data directory. From Android 11 on only root can read it;
+     * here a missing file stands for the unreadable one.
+     */
+    @Test
+    void rootedReadsPlayerDataDirectoryAsRoot() throws IOException
+    {
+        Prefs.edit().putBoolean("is_device_rooted", true).commit();
+        String apk_path = new File(tmp, PLAYER_DATA_CACHE + "/garlic-player.apk").getCanonicalPath();
+        List<String> commands = new ArrayList<>();
+
+        try (MockedConstruction<Installer> installer = mockConstruction(Installer.class,
+                     (mock, context) -> when(mock.installViaRootedShell(any(ShellExecute.class), anyString())).thenReturn(true));
+             MockedConstruction<SignatureVerifier> ignoredVerifier = mockConstruction(SignatureVerifier.class, (mock, context) ->
+                     when(mock.isSignedLikeReference(anyString())).thenAnswer(i -> {
+                         verifiedContent.add(read(new File((String) i.getArgument(0))));
+                         return true;
+                     }));
+             MockedConstruction<ShellExecute> ignoredShell = mockRootCopy(commands, true);
+             MockedStatic<TaskExecutionReport> report = mockStatic(TaskExecutionReport.class);
+             MockedStatic<Log> ignoredLog = mockStatic(Log.class))
+        {
+            new InstallAppReceiver().onReceive(ContextMocked, createIntent(ACTION, apk_path, "t1"));
+
+            assertEquals(List.of("[ -f '" + apk_path + "' ] && cat '" + apk_path + "' > '" + private_copy.getAbsolutePath() + "'"), commands);
+            assertEquals(List.of(APK_CONTENT), verifiedContent);
+            verify(installer.constructed().get(0), times(1)).installViaRootedShell(any(ShellExecute.class), eq(private_copy.getAbsolutePath()));
+            report.verify(() -> TaskExecutionReport.append("t1", "completed"), times(1));
+            assertFalse(private_copy.exists());
+        }
+    }
+
+    @Test
+    void failedRootCopyReportsAborted()
+    {
+        Prefs.edit().putBoolean("is_device_rooted", true).commit();
+        assertEquals(1, abortedAndRootCommands(new File(tmp, PLAYER_DATA_CACHE + "/garlic-player.apk").getPath()).size());
+    }
+
+    @Test
+    void notRootedDoesNotTryRoot()
+    {
+        assertEquals(List.of(), abortedAndRootCommands(new File(tmp, PLAYER_DATA_CACHE + "/garlic-player.apk").getPath()));
+    }
+
+    @Test
+    void rootReadsOnlyPlayerDataDirectory()
+    {
+        Prefs.edit().putBoolean("is_device_rooted", true).commit();
+        assertEquals(List.of(), abortedAndRootCommands(new File(tmp, "other/garlic-player.apk").getPath()));
+        assertEquals(List.of(), abortedAndRootCommands(tmp.getPath() + "/" + PLAYER_DATA_CACHE + "/../../../../other.app/x.apk"));
+    }
+
+    @Test
+    void rootCommandTakesNoShellCharacters()
+    {
+        Prefs.edit().putBoolean("is_device_rooted", true).commit();
+        // U+0127: writeBytes() of ShellExecute would make a quote of it
+        for (String name : new String[]{"a'; reboot; '.apk", "$(reboot).apk", "a b.apk", "a\nreboot.apk", "a\u0127b.apk"})
+            assertEquals(List.of(), abortedAndRootCommands(tmp.getPath() + "/" + PLAYER_DATA_CACHE + "/" + name), name);
+    }
+
+    private List<String> abortedAndRootCommands(String apk_path)
+    {
+        List<String> commands = new ArrayList<>();
+        try (MockedConstruction<Installer> installer = mockConstruction(Installer.class);
+             MockedConstruction<SignatureVerifier> verifier = mockConstruction(SignatureVerifier.class);
+             MockedConstruction<ShellExecute> ignoredShell = mockRootCopy(commands, false);
+             MockedStatic<TaskExecutionReport> report = mockStatic(TaskExecutionReport.class);
+             MockedStatic<Log> ignoredLog = mockStatic(Log.class))
+        {
+            new InstallAppReceiver().onReceive(ContextMocked, createIntent(ACTION, apk_path, "t1"));
+
+            report.verify(() -> TaskExecutionReport.append("t1", "aborted"), times(1));
+            assertEquals(0, verifier.constructed().size());
+            verifyNoInteractions(installer.constructed().get(0));
+            assertFalse(private_copy.exists());
+        }
+        return commands;
+    }
+
+    private MockedConstruction<ShellExecute> mockRootCopy(List<String> commands, boolean succeed)
+    {
+        return mockConstruction(ShellExecute.class, (mock, context) ->
+                when(mock.executeAsRoot(anyString())).thenAnswer(i -> {
+                    commands.add(i.getArgument(0));
+                    if (succeed)
+                        write(private_copy, APK_CONTENT);
+                    return succeed;
+                }));
     }
 
     private File createApk(String sub_dir) throws IOException

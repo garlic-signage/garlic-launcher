@@ -55,6 +55,7 @@ public class InstallAppReceiver extends BroadcastReceiver
     private static final String INSTALL_DIR  = "install";
     private static final String INSTALL_FILE = "install.apk";
     private static final String PLAYER_CACHE = "garlic-player/cache";
+    private static final String PLAYER_DATA  = "Android/data/" + DeviceOwner.PLAYER_PACKAGE_NAME;
     MainConfiguration MyMainConfiguration;
     @Override
     public void onReceive(Context ctx, Intent intent)
@@ -88,7 +89,7 @@ public class InstallAppReceiver extends BroadcastReceiver
         File private_copy = new File(new File(ctx.getCacheDir(), INSTALL_DIR), INSTALL_FILE);
         try
         {
-            copyToPrivateDir(new File(file_path), private_copy);
+            copyApk(new File(file_path), private_copy);
         }
         catch (IOException e)
         {
@@ -136,6 +137,39 @@ public class InstallAppReceiver extends BroadcastReceiver
 
         deleteFile(private_copy);
         deleteFromPlayerCache(ctx, file_path);
+    }
+
+    private void copyApk(File source, File destination) throws IOException
+    {
+        try
+        {
+            copyToPrivateDir(source, destination);
+        }
+        catch (IOException e)
+        {
+            if (!MyMainConfiguration.isDeviceRooted() || !copyAsRoot(source, destination))
+                throw e;
+        }
+    }
+
+    /**
+     * From Android 11 on the launcher cannot read the data directory of the player, where
+     * player 1.0 puts its update. Root can.
+     *
+     * The sender controls the path, so root reads only inside this directory, and only paths
+     * without characters that have a meaning for the shell.
+     */
+    private boolean copyAsRoot(File source, File destination) throws IOException
+    {
+        String path = source.getCanonicalPath();
+        if (!isInside(new File(Environment.getExternalStorageDirectory(), PLAYER_DATA), source) ||
+                !path.matches("[A-Za-z0-9._/-]+"))
+            return false;
+
+        // created by the launcher, so it stays the owner of the file root writes into
+        new FileOutputStream(destination, false).close();
+        return new ShellExecute(Runtime.getRuntime()).executeAsRoot(
+                "[ -f '" + path + "' ] && cat '" + path + "' > '" + destination.getAbsolutePath() + "'");
     }
 
     private void copyToPrivateDir(File source, File destination) throws IOException
