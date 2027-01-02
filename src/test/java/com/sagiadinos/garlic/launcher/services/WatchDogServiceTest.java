@@ -52,11 +52,11 @@ public class WatchDogServiceTest
     }
 
     @Test
-    public void startIsNotSticky()
+    public void startIsSticky()
     {
         WatchDogService service = Robolectric.buildService(WatchDogService.class).create().get();
 
-        assertEquals(Service.START_NOT_STICKY, service.onStartCommand(new Intent(), 0, 1));
+        assertEquals(Service.START_STICKY, service.onStartCommand(new Intent(), 0, 1));
     }
 
     @Test
