@@ -111,9 +111,17 @@ Tested on the emulator with Android 13, with the rights of the apps:
   delete a file in `/sdcard/Download/`, and the launcher can read it.
 - The same apps cannot create a directory directly in `/sdcard/`.
 
+Complete updates on the same emulator, launcher without root, 2027-01-02:
+
+- Player 1.0.0.798 to 2.0.0-dev.1075: fails through the launcher in Android 13
+  (`Permission denied`), works by hand with `pm install -r` over adb.
+- Player 2.0.0-dev.1075 to 2.0.0-dev.1081: works through the launcher. 1075 still
+  passed the old path `/sdcard/garlic-player/cache/garlic-player.apk`.
+
 Not tested yet, derived from the code and the rules of Android:
 
-- a complete update, on any version
+- a complete update through `/sdcard/Download/`
+- a complete update on other versions than Android 13
 - Android 10 and older, Android 14 to 17
 - rooted devices
 - installation from a USB stick
